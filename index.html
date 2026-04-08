@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NotesBrief — Smart Notes Summariser</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,600;0,9..144,700;1,9..144,400&family=DM+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+
+<!-- PDF.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<!-- Mammoth for DOCX -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+
+<style>
+  :root {
+    --ink: #0d0d0d;
+    --paper: #f5f0e8;
+    --cream: #ede8db;
+    --accent: #c8522a;
+    --accent2: #3b6e52;
+    --muted: #7a7264;
+    --line: #d4cebf;
+    --card: #faf7f2;
+    --highlight: #f0e6c0;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Instrument Sans', sans-serif;
+    min-height: 100vh;
+    position: relative;
+    overflow-x: hidden;
+  }
+
+  /* Notebook lines background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: repeating-linear-gradient(
+      transparent,
+      transparent 27px,
+      var(--line) 27px,
+      var(--line) 28px
+    );
+    opacity: 0.35;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Red margin line */
+  body::after {
+    content: '';
+    position: fixed;
+    top: 0; bottom: 0;
+    left: 72px;
+    width: 1.5px;
+    background: #e0a0a0;
+    opacity: 0.5;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrapper {
+    position: relative;
+    z-index: 1;
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  /* Header */
+  header {
+    padding: 52px 0 32px;
+    border-bottom: 2px solid var(--ink);
+  }
+
+  .logo-row {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 6px;
+  }
+
+  .logo {
+    font-family: 'Fraunces', serif;
+    font-size: 44px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -1.5px;
+    line-height: 1;
+  }
+
+  .logo span {
+    color: var(--accent);
+  }
+
+  .logo-tag {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--accent2);
+    background: #d4ead9;
+    padding: 3px 8px;
+    border-radius: 3px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .tagline {
+    font-family: 'Fraunces', serif;
+    font-style: italic;
+    font-size: 16px;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+
+  /* Upload section */
+  .section {
+    padding: 40px 0 32px;
+    border-bottom: 1.5px solid var(--line);
+  }
+
+  .section-label {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .section-label::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+  }
+
+  .drop-zone {
+    border: 2px dashed var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    padding: 48px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .drop-zone::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, transparent 60%, #f0ead8 100%);
+    pointer-events: none;
+  }
+
+  .drop-zone:hover, .drop-zone.dragging {
+    border-color: var(--accent);
+    background: #fdf6ee;
+    transform: translateY(-1px);
+    box-shadow: 0 6px 24px rgba(200,82,42,0.08);
+  }
+
+  .drop-icon {
+    font-size: 40px;
+    margin-bottom: 16px;
+    display: block;
+  }
+
+  .drop-title {
+    font-family: 'Fraunces', serif;
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--ink);
+    margin-bottom: 8px;
+  }
+
+  .drop-sub {
+    font-size: 13.5px;
+    color: var(--muted);
+    margin-bottom: 20px;
+    line-height: 1.5;
+  }
+
+  .file-types {
+    display: inline-flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .chip {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    letter-spacing: 0.05em;
+  }
+
+  .chip-pdf { background: #fde8e0; color: #b94020; }
+  .chip-docx { background: #dce8f5; color: #2a5490; }
+  .chip-pptx { background: #fef0d8; color: #9a5e10; }
+
+  #file-input { display: none; }
+
+  .btn-upload {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 20px;
+    padding: 10px 22px;
+    background: var(--ink);
+    color: var(--paper);
+    font-family: 'Instrument Sans', sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+  }
+
+  .btn-upload:hover {
+    background: var(--accent);
+    transform: translateY(-1px);
+  }
+
+  /* File picked state */
+  .file-picked {
+    display: none;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 20px;
+    background: var(--highlight);
+    border: 1.5px solid #d4b87a;
+    border-radius: 8px;
+    margin-top: 16px;
+  }
+
+  .file-picked.visible { display: flex; }
+
+  .file-icon {
+    font-size: 28px;
+    flex-shrink: 0;
+  }
+
+  .file-info { flex: 1; min-width: 0; }
+
+  .file-name {
+    font-weight: 600;
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .file-size {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  .btn-clear {
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 18px;
+    padding: 4px;
+    transition: color 0.15s;
+    flex-shrink: 0;
+  }
+  .btn-clear:hover { color: var(--accent); }
+
+  /* Options */
+  .options-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-top: 24px;
+  }
+
+  .option-group label {
+    display: block;
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .option-group select, .option-group textarea {
+    width: 100%;
+    padding: 10px 12px;
+    background: var(--card);
+    border: 1.5px solid var(--line);
+    border-radius: 6px;
+    font-family: 'Instrument Sans', sans-serif;
+    font-size: 13.5px;
+    color: var(--ink);
+    outline: none;
+    transition: border-color 0.15s;
+    appearance: none;
+    -webkit-appearance: none;
+    cursor: pointer;
+  }
+
+  .option-group select:focus, .option-group textarea:focus {
+    border-color: var(--accent2);
+  }
+
+  /* Summarise button */
+  .btn-summarise {
+    width: 100%;
+    margin-top: 28px;
+    padding: 16px;
+    background: var(--accent);
+    color: white;
+    font-family: 'Fraunces', serif;
+    font-size: 20px;
+    font-weight: 600;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    letter-spacing: -0.3px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn-summarise::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(255,255,255,0.12) 0%, transparent 60%);
+    pointer-events: none;
+  }
+
+  .btn-summarise:hover:not(:disabled) {
+    background: #b04520;
+    transform: translateY(-2px);
+    box-shadow: 0 8px 28px rgba(200,82,42,0.3);
+  }
+
+  .btn-summarise:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  /* Progress */
+  .progress-area {
+    display: none;
+    padding: 24px 0;
+  }
+
+  .progress-area.visible { display: block; }
+
+  .progress-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .step {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 13.5px;
+    color: var(--muted);
+    transition: color 0.3s;
+  }
+
+  .step.active { color: var(--ink); }
+  .step.done { color: var(--accent2); }
+
+  .step-dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    flex-shrink: 0;
+    transition: all 0.3s;
+  }
+
+  .step.active .step-dot {
+    border-color: var(--accent);
+    animation: pulse-dot 1.2s ease-in-out infinite;
+  }
+
+  .step.done .step-dot {
+    border-color: var(--accent2);
+    background: var(--accent2);
+    color: white;
+  }
+
+  @keyframes pulse-dot {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(200,82,42,0.3); }
+    50% { box-shadow: 0 0 0 6px rgba(200,82,42,0); }
+  }
+
+  /* Result */
+  .result-area {
+    display: none;
+    padding: 36px 0;
+  }
+
+  .result-area.visible { display: block; }
+
+  .result-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 24px;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .result-title {
+    font-family: 'Fraunces', serif;
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -0.5px;
+  }
+
+  .result-meta {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .result-actions {
+    display: flex;
+    gap: 10px;
+  }
+
+  .btn-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 16px;
+    border: 1.5px solid var(--line);
+    background: var(--card);
+    border-radius: 6px;
+    font-family: 'Instrument Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    color: var(--ink);
+  }
+
+  .btn-action:hover {
+    border-color: var(--ink);
+    background: var(--highlight);
+  }
+
+  /* Summary content */
+  .summary-content {
+    background: var(--card);
+    border: 1.5px solid var(--line);
+    border-radius: 10px;
+    padding: 36px 40px;
+    line-height: 1.75;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .summary-content::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 4px;
+    height: 100%;
+    background: var(--accent);
+    border-radius: 4px 0 0 4px;
+  }
+
+  /* Summary formatting */
+  .summary-content h1 {
+    font-family: 'Fraunces', serif;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--ink);
+    margin: 0 0 24px;
+    padding-bottom: 12px;
+    border-bottom: 2px solid var(--line);
+    letter-spacing: -0.5px;
+  }
+
+  .summary-content h2 {
+    font-family: 'Fraunces', serif;
+    font-size: 19px;
+    font-weight: 600;
+    color: var(--accent);
+    margin: 28px 0 12px;
+    letter-spacing: -0.3px;
+  }
+
+  .summary-content h3 {
+    font-family: 'Instrument Sans', sans-serif;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--accent2);
+    margin: 20px 0 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 12px;
+  }
+
+  .summary-content p {
+    font-size: 15px;
+    color: #2a2520;
+    margin-bottom: 14px;
+    line-height: 1.8;
+  }
+
+  .summary-content ul, .summary-content ol {
+    margin: 8px 0 16px 20px;
+  }
+
+  .summary-content li {
+    font-size: 14.5px;
+    color: #2a2520;
+    margin-bottom: 6px;
+    line-height: 1.7;
+  }
+
+  .summary-content strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .summary-content blockquote {
+    border-left: 3px solid var(--accent);
+    margin: 16px 0;
+    padding: 8px 20px;
+    background: #fdf5ee;
+    border-radius: 0 6px 6px 0;
+    font-style: italic;
+    color: var(--muted);
+  }
+
+  .summary-content code {
+    font-family: 'DM Mono', monospace;
+    font-size: 13px;
+    background: #ede8db;
+    padding: 2px 6px;
+    border-radius: 3px;
+  }
+
+  /* Error */
+  .error-box {
+    display: none;
+    padding: 16px 20px;
+    background: #fde8e0;
+    border: 1.5px solid #f0b8a4;
+    border-radius: 8px;
+    color: var(--accent);
+    font-size: 14px;
+    margin-top: 16px;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .error-box.visible { display: flex; }
+
+  /* Footer */
+  footer {
+    padding: 32px 0;
+    text-align: center;
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    border-top: 1.5px solid var(--line);
+    margin-top: 16px;
+  }
+
+  /* Animations */
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .result-area.visible .summary-content {
+    animation: fadeIn 0.4s ease forwards;
+  }
+
+  /* Responsive */
+  @media (max-width: 600px) {
+    .options-row { grid-template-columns: 1fr; }
+    .summary-content { padding: 24px 20px; }
+    .logo { font-size: 34px; }
+    body::after { left: 48px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="wrapper">
+  <header>
+    <div class="logo-row">
+      <div class="logo">Notes<span>Brief</span></div>
+      <span class="logo-tag">AI Powered</span>
+    </div>
+    <div class="tagline">Every topic. Clear language. Nothing missed.</div>
+  </header>
+
+  <!-- Upload Section -->
+  <div class="section">
+    <div class="section-label">01 — Upload Your Notes</div>
+
+    <div class="drop-zone" id="drop-zone">
+      <span class="drop-icon">📄</span>
+      <div class="drop-title">Drop your notes here</div>
+      <div class="drop-sub">Supports lecture notes, textbook chapters, study guides, and more</div>
+      <div class="file-types">
+        <span class="chip chip-pdf">.PDF</span>
+        <span class="chip chip-docx">.DOCX</span>
+        <span class="chip chip-pptx">.PPTX</span>
+      </div>
+      <br>
+      <button class="btn-upload" onclick="document.getElementById('file-input').click()">
+        ↑ Choose File
+      </button>
+      <input type="file" id="file-input" accept=".pdf,.docx,.pptx,.ppt">
+    </div>
+
+    <div class="file-picked" id="file-picked">
+      <span class="file-icon" id="file-icon">📄</span>
+      <div class="file-info">
+        <div class="file-name" id="file-name">—</div>
+        <div class="file-size" id="file-size">—</div>
+      </div>
+      <button class="btn-clear" id="btn-clear" title="Remove file">✕</button>
+    </div>
+
+    <div class="error-box" id="error-box">
+      <span>⚠️</span>
+      <span id="error-msg">Something went wrong.</span>
+    </div>
+  </div>
+
+  <!-- Options Section -->
+  <div class="section">
+    <div class="section-label">02 — Customise Summary</div>
+
+    <div class="options-row">
+      <div class="option-group">
+        <label>Detail Level</label>
+        <select id="opt-detail">
+          <option value="concise">Concise — Key points only</option>
+          <option value="standard" selected>Standard — Balanced summary</option>
+          <option value="detailed">Detailed — Full topic coverage</option>
+        </select>
+      </div>
+      <div class="option-group">
+        <label>Language Style</label>
+        <select id="opt-style">
+          <option value="student">Student-friendly (simple)</option>
+          <option value="academic">Academic (formal)</option>
+          <option value="eli5">ELI5 (very simple)</option>
+          <option value="professional">Professional</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- Summarise Button -->
+  <button class="btn-summarise" id="btn-summarise" disabled>
+    <span id="btn-text">✦ Summarise My Notes</span>
+  </button>
+
+  <!-- Progress -->
+  <div class="progress-area" id="progress-area">
+    <div class="section-label">Processing</div>
+    <div class="progress-steps">
+      <div class="step" id="step-1">
+        <div class="step-dot" id="dot-1">1</div>
+        <span>Reading and extracting text from your file…</span>
+      </div>
+      <div class="step" id="step-2">
+        <div class="step-dot" id="dot-2">2</div>
+        <span>Identifying all topics and sections…</span>
+      </div>
+      <div class="step" id="step-3">
+        <div class="step-dot" id="dot-3">3</div>
+        <span>Generating comprehensive summary…</span>
+      </div>
+      <div class="step" id="step-4">
+        <div class="step-dot" id="dot-4">4</div>
+        <span>Formatting and polishing output…</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Result -->
+  <div class="result-area" id="result-area">
+    <div class="result-header">
+      <div class="result-title">Your Summary</div>
+      <div class="result-actions">
+        <button class="btn-action" id="btn-copy">📋 Copy</button>
+        <button class="btn-action" id="btn-new">↺ New File</button>
+      </div>
+    </div>
+    <div class="summary-content" id="summary-output"></div>
+  </div>
+
+  <footer>NotesBrief · Powered by Claude AI · Every topic captured, nothing lost</footer>
+</div>
+
+<script>
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  let currentFile = null;
+  let extractedText = '';
+
+  const dropZone = document.getElementById('drop-zone');
+  const fileInput = document.getElementById('file-input');
+  const filePicked = document.getElementById('file-picked');
+  const fileName = document.getElementById('file-name');
+  const fileSize = document.getElementById('file-size');
+  const fileIcon = document.getElementById('file-icon');
+  const btnClear = document.getElementById('btn-clear');
+  const btnSummarise = document.getElementById('btn-summarise');
+  const btnText = document.getElementById('btn-text');
+  const progressArea = document.getElementById('progress-area');
+  const resultArea = document.getElementById('result-area');
+  const summaryOutput = document.getElementById('summary-output');
+  const errorBox = document.getElementById('error-box');
+  const errorMsg = document.getElementById('error-msg');
+
+  // Drag & Drop
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragging'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragging'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('dragging');
+    const f = e.dataTransfer.files[0];
+    if (f) handleFile(f);
+  });
+  dropZone.addEventListener('click', (e) => {
+    if (!e.target.closest('.btn-upload')) fileInput.click();
+  });
+
+  fileInput.addEventListener('change', e => {
+    if (e.target.files[0]) handleFile(e.target.files[0]);
+  });
+
+  btnClear.addEventListener('click', () => {
+    currentFile = null;
+    extractedText = '';
+    filePicked.classList.remove('visible');
+    btnSummarise.disabled = true;
+    fileInput.value = '';
+    hideError();
+  });
+
+  function handleFile(f) {
+    const ext = f.name.split('.').pop().toLowerCase();
+    if (!['pdf', 'docx', 'pptx', 'ppt'].includes(ext)) {
+      showError('Unsupported file format. Please upload a PDF, DOCX, or PPTX file.');
+      return;
+    }
+    currentFile = f;
+    hideError();
+    const icons = { pdf: '📕', docx: '📘', pptx: '📙', ppt: '📙' };
+    fileIcon.textContent = icons[ext] || '📄';
+    fileName.textContent = f.name;
+    fileSize.textContent = formatSize(f.size) + ' · ' + ext.toUpperCase();
+    filePicked.classList.add('visible');
+    btnSummarise.disabled = false;
+  }
+
+  function formatSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function showError(msg) {
+    errorMsg.textContent = msg;
+    errorBox.classList.add('visible');
+  }
+
+  function hideError() {
+    errorBox.classList.remove('visible');
+  }
+
+  // Steps
+  function setStep(n) {
+    for (let i = 1; i <= 4; i++) {
+      const step = document.getElementById(`step-${i}`);
+      const dot = document.getElementById(`dot-${i}`);
+      step.classList.remove('active', 'done');
+      dot.textContent = i;
+      if (i < n) { step.classList.add('done'); dot.textContent = '✓'; }
+      else if (i === n) { step.classList.add('active'); }
+    }
+  }
+
+  // Extract text from PDF
+  async function extractPDF(file) {
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    let text = '';
+    for (let i = 1; i <= pdf.numPages; i++) {
